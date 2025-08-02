@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GeoHash32 + Leaflet Demo</title>
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+
+    <style>
+        .geohash-display {
+            font-family: ui-monospace, SFMono-Regular, "SF Mono", Consolas, "Liberation Mono", Menlo, monospace;
+        }
+    </style>
+</head>
+
+<body class="bg-gray-100 font-sans">
+    <div class="max-w-7xl mx-auto p-5">
+        <div class="text-center bg-gradient-to-r from-slate-800 to-slate-700 text-white p-8 rounded-xl mb-8 shadow-lg">
+            <h1 class="text-4xl font-bold mb-2">🗺️ GeoHash32 + Leaflet.js Integration Demo</h1>
+            <p class="text-lg opacity-90">Interactive demonstration of geographic coordinate encoding</p>
+        </div>
+
+        <div class="bg-white p-8 rounded-xl mb-8 shadow-lg">
+            <h2 class="text-2xl font-bold text-gray-800 mb-6 flex items-center">
+                <span class="mr-2">🎯</span> Interactive Map
+            </h2>
+            <div class="flex flex-wrap gap-3 mb-6">
+                <button onclick="demo1()"
+                    class="bg-blue-500 hover:bg-blue-600 text-white px-6 py-3 rounded-lg font-medium transition-colors duration-200 shadow-md hover:shadow-lg">
+                    Demo 1: Major Cities
+                </button>
+                <button onclick="demo2()"
+                    class="bg-green-500 hover:bg-green-600 text-white px-6 py-3 rounded-lg font-medium transition-colors duration-200 shadow-md hover:shadow-lg">
+                    Demo 2: Precision Comparison
+                </button>
+                <button onclick="demo3()"
+                    class="bg-purple-500 hover:bg-purple-600 text-white px-6 py-3 rounded-lg font-medium transition-colors duration-200 shadow-md hover:shadow-lg">
+                    Demo 3: Area Coverage
+                </button>
+                <button onclick="clearDemo()"
+                    class="bg-red-500 hover:bg-red-600 text-white px-6 py-3 rounded-lg font-medium transition-colors duration-200 shadow-md hover:shadow-lg">
+                    Clear Map
+                </button>
+            </div>
+            <div id="map" class="h-96 w-full rounded-lg border-2 border-gray-200 shadow-inner"></div>
+            <div id="info" class="bg-gray-50 p-6 rounded-lg mt-6 border-l-4 border-blue-500" style="display: none;">
+                <h3 class="text-lg font-semibold text-gray-800 mb-4">📍 Latest GeoHash</h3>
+                <div id="geohash-info"></div>
+            </div>
+        </div>
+
+        <div class="bg-white p-8 rounded-xl shadow-lg">
+            <h2 class="text-2xl font-bold text-gray-800 mb-4 flex items-center">
+                <span class="mr-2">📊</span> Real-time Encoding
+            </h2>
+            <p class="text-gray-600 mb-6">Click anywhere on the map above to see real-time geohash encoding!</p>
+            <div id="encoding-results" class="space-y-3"></div>
+        </div>
+    </div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script>
+        // Initialize map
+        const map = L.map('map').setView([20, 0], 2);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            attribution: '© OpenStreetMap contributors'
+        }).addTo(map);
+
+        let markers = [];
+        let currentDemo = null;
+
+        // Colors for different precision levels
+        const precisionColors = {
+            3: '#e74c3c', 4: '#f39c12', 5: '#f1c40f',
+            6: '#27ae60', 7: '#2ecc71', 8: '#3498db',
+            9: '#9b59b6', 10: '#34495e'
+        };
+
+        // Map click handler
+        map.on('click', async function (e) {
+            const lat = e.latlng.lat;
+            const lng = e.latlng.lng;
+            await encodeAndDisplay(lat, lng, 7); // Default precision
+        });
+
+        // Encode coordinates and display on map
+        async function encodeAndDisplay(lat, lng, precision = 7) {
+            try {
+                const response = await fetch('geohash_api.php', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        action: 'encode',
+                        lat: lat,
+                        lng: lng,
+                        precision: precision
+                    })
+                });
+
+                const data = await response.json();
+
+                if (data.success) {
+                    // Create marker
+                    const color = precisionColors[precision] || '#3498db';
+                    const marker = L.circleMarker([lat, lng], {
+                        color: color,
+                        fillColor: color,
+                        fillOpacity: 0.7,
+                        radius: 8
+                    }).addTo(map);
+
+                    // Create bounding box
+                    const bbox = data.bbox;
+                    const rectangle = L.rectangle([
+                        [bbox.sw.lat, bbox.sw.lng],
+                        [bbox.ne.lat, bbox.ne.lng]
+                    ], {
+                        color: color,
+                        weight: 2,
+                        fillOpacity: 0.1
+                    }).addTo(map);
+
+                    // Popup content
+                    const popupContent = `
+                        <div>
+                            <h4>📍 ${data.geohash}</h4>
+                            <p><strong>Coordinates:</strong> ${lat.toFixed(6)}, ${lng.toFixed(6)}</p>
+                            <p><strong>Precision:</strong> ${precision} characters</p>
+                            <button onclick="copyHash('${data.geohash}')">Copy Hash</button>
+                        </div>
+                    `;
+                    marker.bindPopup(popupContent);
+
+                    markers.push({ marker, rectangle, data });
+
+                    // Update info display
+                    updateInfoDisplay(data, lat, lng, precision);
+                    updateEncodingResults(data, lat, lng, precision);
+
+                    return data;
+                }
+            } catch (error) {
+                console.error('Error:', error);
+            }
+        }
+
+        // Demo 1: Major Cities
+        async function demo1() {
+            clearDemo();
+            currentDemo = 'cities';
+
+            const cities = [
+                { name: 'New York', lat: 40.7128, lng: -74.0060 },
+                { name: 'London', lat: 51.5074, lng: -0.1278 },
+                { name: 'Tokyo', lat: 35.6762, lng: 139.6503 },
+                { name: 'Sydney', lat: -33.8688, lng: 151.2093 },
+                { name: 'Cairo', lat: 30.0444, lng: 31.2357 },
+                { name: 'São Paulo', lat: -23.5505, lng: -46.6333 }
+            ];
+
+            for (let i = 0; i < cities.length; i++) {
+                setTimeout(async () => {
+                    const city = cities[i];
+                    const data = await encodeAndDisplay(city.lat, city.lng, 5);
+                    if (data) {
+                        const marker = markers[markers.length - 1].marker;
+                        marker.bindTooltip(city.name, { permanent: true, direction: 'top' });
+                    }
+                }, i * 500);
+            }
+
+            // Fit bounds after all markers are added
+            setTimeout(() => {
+                if (markers.length > 0) {
+                    const group = new L.featureGroup(markers.map(m => m.marker));
+                    map.fitBounds(group.getBounds().pad(0.1));
+                }
+            }, cities.length * 500 + 200);
+        }
+
+        // Demo 2: Precision Comparison
+        async function demo2() {
+            clearDemo();
+            currentDemo = 'precision';
+
+            const center = { lat: 40.7589, lng: -73.9851 }; // Times Square
+            const precisions = [3, 5, 7, 9];
+
+            for (let i = 0; i < precisions.length; i++) {
+                setTimeout(async () => {
+                    await encodeAndDisplay(center.lat, center.lng, precisions[i]);
+                }, i * 800);
+            }
+
+            map.setView([center.lat, center.lng], 12);
+        }
+
+        // Demo 3: Area Coverage
+        async function demo3() {
+            clearDemo();
+            currentDemo = 'coverage';
+
+            // Create a grid of points around Central Park
+            const centerLat = 40.7829;
+            const centerLng = -73.9654;
+            const step = 0.005; // About 500m
+
+            let count = 0;
+            for (let lat = centerLat - step; lat <= centerLat + step; lat += step / 2) {
+                for (let lng = centerLng - step; lng <= centerLng + step; lng += step / 2) {
+                    setTimeout(async () => {
+                        await encodeAndDisplay(lat, lng, 8);
+                    }, count * 200);
+                    count++;
+                }
+            }
+
+            map.setView([centerLat, centerLng], 14);
+        }
+
+        // Clear demo
+        function clearDemo() {
+            markers.forEach(item => {
+                map.removeLayer(item.marker);
+                map.removeLayer(item.rectangle);
+            });
+            markers = [];
+            document.getElementById('info').style.display = 'none';
+            document.getElementById('encoding-results').innerHTML = '';
+        }
+
+        // Update info display
+        function updateInfoDisplay(data, lat, lng, precision) {
+            const infoDiv = document.getElementById('info');
+            const infoContent = document.getElementById('geohash-info');
+
+            infoContent.innerHTML = `
+                <div class="geohash-display bg-slate-700 text-white px-4 py-2 rounded-lg inline-block font-mono text-lg mb-4">${data.geohash}</div>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                        <p class="text-gray-700 mb-2"><strong class="text-gray-900">Coordinates:</strong></p>
+                        <p class="font-mono text-sm bg-gray-100 px-3 py-1 rounded">${lat.toFixed(6)}, ${lng.toFixed(6)}</p>
+                    </div>
+                    <div>
+                        <p class="text-gray-700 mb-2"><strong class="text-gray-900">Precision:</strong></p>
+                        <p class="text-blue-600 font-semibold">${precision} characters</p>
+                    </div>
+                </div>
+                <div class="mt-4">
+                    <p class="text-gray-700 mb-2"><strong class="text-gray-900">Bounding Box:</strong></p>
+                    <div class="bg-gray-50 p-3 rounded text-sm">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <div>SW: <span class="font-mono">${data.bbox.sw.lat.toFixed(6)}, ${data.bbox.sw.lng.toFixed(6)}</span></div>
+                            <div>NE: <span class="font-mono">${data.bbox.ne.lat.toFixed(6)}, ${data.bbox.ne.lng.toFixed(6)}</span></div>
+                        </div>
+                    </div>
+                </div>
+            `;
+
+            infoDiv.style.display = 'block';
+        }
+
+        // Update encoding results
+        function updateEncodingResults(data, lat, lng, precision) {
+            const resultsDiv = document.getElementById('encoding-results');
+
+            const resultItem = document.createElement('div');
+            const colorClasses = {
+                3: 'border-red-500', 4: 'border-orange-500', 5: 'border-yellow-500',
+                6: 'border-green-500', 7: 'border-emerald-500', 8: 'border-blue-500',
+                9: 'border-purple-500', 10: 'border-gray-700'
+            };
+            const bgClasses = {
+                3: 'bg-red-500', 4: 'bg-orange-500', 5: 'bg-yellow-500',
+                6: 'bg-green-500', 7: 'bg-emerald-500', 8: 'bg-blue-500',
+                9: 'bg-purple-500', 10: 'bg-gray-700'
+            };
+
+            const borderClass = colorClasses[precision] || 'border-blue-500';
+            const bgClass = bgClasses[precision] || 'bg-blue-500';
+
+            resultItem.className = `p-4 bg-white rounded-lg border-l-4 ${borderClass} shadow-sm hover:shadow-md transition-shadow duration-200`;
+
+            resultItem.innerHTML = `
+                <div class="flex justify-between items-center">
+                    <div class="flex-1">
+                        <div class="font-mono text-lg font-semibold text-gray-900 mb-1">${data.geohash}</div>
+                        <div class="text-sm text-gray-600">${lat.toFixed(4)}, ${lng.toFixed(4)}</div>
+                    </div>
+                    <div>
+                        <span class="${bgClass} text-white px-3 py-1 rounded-full text-xs font-medium">
+                            ${precision} chars
+                        </span>
+                    </div>
+                </div>
+            `;
+
+            resultsDiv.insertBefore(resultItem, resultsDiv.firstChild);
+
+            // Keep only last 10 results
+            while (resultsDiv.children.length > 10) {
+                resultsDiv.removeChild(resultsDiv.lastChild);
+            }
+        }
+
+        // Copy hash to clipboard
+        function copyHash(hash) {
+            navigator.clipboard.writeText(hash).then(() => {
+                alert('GeoHash copied to clipboard: ' + hash);
+            });
+        }
+
+        // Initialize
+        document.addEventListener('DOMContentLoaded', function () {
+            // Add some initial instruction
+            document.getElementById('encoding-results').innerHTML = `
+                <div class="text-center text-gray-600 py-8">
+                    <div class="text-6xl mb-4">🖱️</div>
+                    <p class="text-lg">Click on the map or try the demo buttons to see geohash encoding in action!</p>
+                </div>
+            `;
+        });
+    </script>
+</body>
+
+</html>

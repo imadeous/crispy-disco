@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Interactive GeoHash32 Map</title>
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+</head>
+
+<body class="bg-gray-50 font-sans">
+    <div class="max-w-7xl mx-auto bg-white rounded-xl shadow-lg overflow-hidden m-5">
+        <div class="bg-gradient-to-r from-slate-800 to-slate-700 text-white p-8 text-center">
+            <h1 class="text-4xl font-bold mb-2">🗺️ Interactive GeoHash32 Map</h1>
+            <p class="text-lg opacity-90">Click on the map to generate geohashes and explore location encoding</p>
+        </div>
+
+        <div class="p-8 bg-gray-50 border-b border-gray-200">
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <div class="bg-white p-6 rounded-lg shadow-sm border">
+                    <h3 class="font-semibold text-gray-800 mb-4 flex items-center">
+                        <span class="mr-2">🎯</span> Encoding Settings
+                    </h3>
+                    <div class="flex flex-wrap items-center gap-4">
+                        <div class="flex items-center gap-2">
+                            <label for="precision" class="font-medium text-gray-700 text-sm">Hash Precision:</label>
+                            <select id="precision"
+                                class="border border-gray-300 rounded-md px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+                                <option value="3">3 chars (~156km accuracy)</option>
+                                <option value="4">4 chars (~39km accuracy)</option>
+                                <option value="5" selected>5 chars (~4.9km accuracy)</option>
+                                <option value="6">6 chars (~1.2km accuracy)</option>
+                                <option value="7">7 chars (~153m accuracy)</option>
+                                <option value="8">8 chars (~38m accuracy)</option>
+                                <option value="9">9 chars (~4.8m accuracy)</option>
+                            </select>
+                        </div>
+
+                        <div class="flex items-center gap-2">
+                            <label for="lat" class="font-medium text-gray-700 text-sm">Latitude:</label>
+                            <input type="number" id="lat" step="0.000001" placeholder="Enter latitude"
+                                class="border border-gray-300 rounded-md px-3 py-2 text-sm w-32 focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+                        </div>
+
+                        <div class="flex items-center gap-2">
+                            <label for="lng" class="font-medium text-gray-700 text-sm">Longitude:</label>
+                            <input type="number" id="lng" step="0.000001" placeholder="Enter longitude"
+                                class="border border-gray-300 rounded-md px-3 py-2 text-sm w-32 focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+                        </div>
+
+                        <button onclick="addManualPoint()"
+                            class="bg-blue-500 hover:bg-blue-600 text-white px-4 py-2 rounded-md text-sm font-medium transition-colors duration-200">
+                            Add Point
+                        </button>
+
+                        <button onclick="clearMap()"
+                            class="bg-red-500 hover:bg-red-600 text-white px-4 py-2 rounded-md text-sm font-medium transition-colors duration-200">
+                            Clear All
+                        </button>
+                    </div>
+                </div>
+
+                <div class="bg-white p-6 rounded-lg shadow-sm border">
+                    <h3 class="font-semibold text-gray-800 mb-4 flex items-center">
+                        <span class="mr-2">🔍</span> Decode & Actions
+                    </h3>
+                    <div class="flex flex-wrap items-center gap-4">
+                        <div class="flex items-center gap-2">
+                            <label for="geohash-input" class="font-medium text-gray-700 text-sm">Decode GeoHash:</label>
+                            <input type="text" id="geohash-input" placeholder="Enter geohash to decode"
+                                class="border border-gray-300 rounded-md px-3 py-2 text-sm w-48 focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+                        </div>
+
+                        <button onclick="decodeGeohash()"
+                            class="bg-green-500 hover:bg-green-600 text-white px-4 py-2 rounded-md text-sm font-medium transition-colors duration-200">
+                            Decode & Show
+                        </button>
+
+                        <button onclick="addSampleLocations()"
+                            class="bg-purple-500 hover:bg-purple-600 text-white px-4 py-2 rounded-md text-sm font-medium transition-colors duration-200">
+                            Add Sample Locations
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div id="map" class="h-96 lg:h-[600px] w-full"></div>
+
+        <div class="p-8 bg-gray-50">
+            <div class="grid grid-cols-1 xl:grid-cols-3 gap-8">
+                <div class="xl:col-span-2">
+                    <div id="current-info"
+                        class="bg-white p-6 rounded-lg shadow-sm border border-l-4 border-l-blue-500 mb-6"
+                        style="display: none;">
+                        <h3 class="text-lg font-semibold text-gray-800 mb-4 flex items-center">
+                            <span class="mr-2">📍</span> Selected Location
+                        </h3>
+                        <div id="location-details"></div>
+                    </div>
+
+                    <div class="bg-white p-6 rounded-lg shadow-sm border">
+                        <h3 class="text-lg font-semibold text-gray-800 mb-4 flex items-center">
+                            <span class="mr-2">📋</span> Generated GeoHashes
+                        </h3>
+                        <div id="geohash-list" class="max-h-64 overflow-y-auto border border-gray-200 rounded-lg">
+                            <p class="text-gray-500 text-center p-8">Click on the map to start generating geohashes</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="bg-white p-6 rounded-lg shadow-sm border h-fit">
+                    <h3 class="text-lg font-semibold text-gray-800 mb-4 flex items-center">
+                        <span class="mr-2">ℹ️</span> Precision Guide
+                    </h3>
+                    <div class="text-sm text-gray-600 space-y-2">
+                        <div class="flex justify-between">
+                            <span class="font-medium">3-4 chars:</span>
+                            <span>City/Region level</span>
+                        </div>
+                        <div class="flex justify-between">
+                            <span class="font-medium">5-6 chars:</span>
+                            <span>Neighborhood level</span>
+                        </div>
+                        <div class="flex justify-between">
+                            <span class="font-medium">7-8 chars:</span>
+                            <span>Building level</span>
+                        </div>
+                        <div class="flex justify-between">
+                            <span class="font-medium">9+ chars:</span>
+                            <span>Room level accuracy</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Leaflet JS -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+    <script>
+        // Initialize the map
+        const map = L.map('map').setView([40.7128, -74.0060], 4); // Centered on New York
+
+        // Add OpenStreetMap tiles
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            attribution: '© OpenStreetMap contributors'
+        }).addTo(map);
+
+        // Store markers and data
+        let markers = [];
+        let geohashData = [];
+
+        // Custom icon for markers
+        const customIcon = L.divIcon({
+            className: 'custom-marker',
+            html: '<div style="background: #3498db; width: 20px; height: 20px; border-radius: 50%; border: 3px solid white; box-shadow: 0 2px 5px rgba(0,0,0,0.3);"></div>',
+            iconSize: [20, 20],
+            iconAnchor: [10, 10]
+        });
+
+        // Map click event
+        map.on('click', function (e) {
+            const lat = e.latlng.lat;
+            const lng = e.latlng.lng;
+            addPoint(lat, lng);
+        });
+
+        // Add a point to the map
+        function addPoint(lat, lng) {
+            const precision = parseInt(document.getElementById('precision').value);
+
+            // Call PHP backend to encode coordinates
+            fetch('geohash_api.php', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                    action: 'encode',
+                    lat: lat,
+                    lng: lng,
+                    precision: precision
+                })
+            })
+                .then(response => response.json())
+                .then(data => {
+                    if (data.success) {
+                        // Add marker to map
+                        const marker = L.marker([lat, lng], { icon: customIcon }).addTo(map);
+
+                        // Create bounding box rectangle
+                        const bbox = data.bbox;
+                        const rectangle = L.rectangle([
+                            [bbox.sw.lat, bbox.sw.lng],
+                            [bbox.ne.lat, bbox.ne.lng]
+                        ], {
+                            color: '#3498db',
+                            weight: 2,
+                            fillOpacity: 0.1
+                        }).addTo(map);
+
+                        // Popup content
+                        const popupContent = `
+                        <div style="min-width: 200px;">
+                            <h4>📍 Location Details</h4>
+                            <p><strong>Coordinates:</strong><br>
+                            <span class="coordinates">${lat.toFixed(6)}, ${lng.toFixed(6)}</span></p>
+                            <p><strong>GeoHash:</strong><br>
+                            <span class="coordinates">${data.geohash}</span></p>
+                            <p><strong>Precision:</strong> ${precision} characters</p>
+                            <button onclick="copyToClipboard('${data.geohash}')" style="margin-top: 5px;">📋 Copy Hash</button>
+                        </div>
+                    `;
+
+                        marker.bindPopup(popupContent);
+
+                        // Store marker and rectangle for cleanup
+                        markers.push({ marker, rectangle, data: data });
+
+                        // Add to geohash list
+                        addToGeohashList(data, lat, lng);
+
+                        // Update current info
+                        updateCurrentInfo(data, lat, lng);
+                    }
+                })
+                .catch(error => {
+                    console.error('Error:', error);
+                    alert('Error generating geohash. Make sure the PHP backend is running.');
+                });
+        }
+
+        // Add manual point
+        function addManualPoint() {
+            const lat = parseFloat(document.getElementById('lat').value);
+            const lng = parseFloat(document.getElementById('lng').value);
+
+            if (isNaN(lat) || isNaN(lng)) {
+                alert('Please enter valid latitude and longitude values');
+                return;
+            }
+
+            if (lat < -90 || lat > 90) {
+                alert('Latitude must be between -90 and 90');
+                return;
+            }
+
+            if (lng < -180 || lng > 180) {
+                alert('Longitude must be between -180 and 180');
+                return;
+            }
+
+            addPoint(lat, lng);
+            map.setView([lat, lng], Math.max(map.getZoom(), 10));
+        }
+
+        // Decode geohash
+        function decodeGeohash() {
+            const geohash = document.getElementById('geohash-input').value.trim();
+
+            if (!geohash) {
+                alert('Please enter a geohash to decode');
+                return;
+            }
+
+            fetch('geohash_api.php', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                    action: 'decode',
+                    geohash: geohash
+                })
+            })
+                .then(response => response.json())
+                .then(data => {
+                    if (data.success) {
+                        const lat = data.lat;
+                        const lng = data.lng;
+
+                        // Add marker and zoom to location
+                        const marker = L.marker([lat, lng], { icon: customIcon }).addTo(map);
+
+                        // Create bounding box
+                        const bbox = data.bbox;
+                        const rectangle = L.rectangle([
+                            [bbox.sw.lat, bbox.sw.lng],
+                            [bbox.ne.lat, bbox.ne.lng]
+                        ], {
+                            color: '#e74c3c',
+                            weight: 2,
+                            fillOpacity: 0.15
+                        }).addTo(map);
+
+                        const popupContent = `
+                        <div style="min-width: 200px;">
+                            <h4>🔍 Decoded Location</h4>
+                            <p><strong>GeoHash:</strong><br>
+                            <span class="coordinates">${geohash}</span></p>
+                            <p><strong>Coordinates:</strong><br>
+                            <span class="coordinates">${lat.toFixed(6)}, ${lng.toFixed(6)}</span></p>
+                            <p><strong>Precision:</strong> ${geohash.length} characters</p>
+                        </div>
+                    `;
+
+                        marker.bindPopup(popupContent).openPopup();
+
+                        // Store for cleanup
+                        markers.push({ marker, rectangle, data: { ...data, geohash } });
+
+                        // Zoom to the location
+                        map.setView([lat, lng], 13);
+
+                        // Add to list
+                        addToGeohashList({ ...data, geohash }, lat, lng);
+
+                        // Clear input
+                        document.getElementById('geohash-input').value = '';
+                    } else {
+                        alert('Error decoding geohash: ' + data.error);
+                    }
+                })
+                .catch(error => {
+                    console.error('Error:', error);
+                    alert('Error decoding geohash');
+                });
+        }
+
+        // Add sample locations
+        function addSampleLocations() {
+            const samples = [
+                { name: 'New York City', lat: 40.7128, lng: -74.0060 },
+                { name: 'London', lat: 51.5074, lng: -0.1278 },
+                { name: 'Tokyo', lat: 35.6762, lng: 139.6503 },
+                { name: 'Sydney', lat: -33.8688, lng: 151.2093 },
+                { name: 'San Francisco', lat: 37.7749, lng: -122.4194 }
+            ];
+
+            samples.forEach((location, index) => {
+                setTimeout(() => {
+                    addPoint(location.lat, location.lng);
+                }, index * 200); // Stagger the additions
+            });
+
+            // Fit map to show all samples
+            setTimeout(() => {
+                if (markers.length > 0) {
+                    const group = new L.featureGroup(markers.map(m => m.marker));
+                    map.fitBounds(group.getBounds().pad(0.1));
+                }
+            }, 1500);
+        }
+
+        // Clear map
+        function clearMap() {
+            markers.forEach(item => {
+                map.removeLayer(item.marker);
+                map.removeLayer(item.rectangle);
+            });
+            markers = [];
+            geohashData = [];
+
+            document.getElementById('geohash-list').innerHTML =
+                '<p class="text-gray-500 text-center p-8">Click on the map to start generating geohashes</p>';
+            document.getElementById('current-info').style.display = 'none';
+        }
+
+        // Add to geohash list
+        function addToGeohashList(data, lat, lng) {
+            const listContainer = document.getElementById('geohash-list');
+
+            if (geohashData.length === 0) {
+                listContainer.innerHTML = '';
+            }
+
+            geohashData.push({ ...data, lat, lng });
+
+            const item = document.createElement('div');
+            item.className = 'p-4 border-b border-gray-200 hover:bg-blue-50 cursor-pointer transition-colors duration-200 last:border-b-0';
+            item.innerHTML = `
+                <div class="flex justify-between items-center">
+                    <div>
+                        <div class="font-mono text-lg font-semibold text-gray-900">${data.geohash}</div>
+                        <div class="text-sm text-gray-600 mt-1">${lat.toFixed(4)}, ${lng.toFixed(4)}</div>
+                    </div>
+                    <div class="bg-blue-100 text-blue-800 px-2 py-1 rounded-full text-xs font-medium">
+                        ${data.geohash.length} chars
+                    </div>
+                </div>
+            `;
+
+            item.onclick = () => {
+                const marker = markers.find(m => m.data.geohash === data.geohash);
+                if (marker) {
+                    map.setView([lat, lng], 13);
+                    marker.marker.openPopup();
+                }
+            };
+
+            listContainer.appendChild(item);
+
+            // Scroll to bottom
+            listContainer.scrollTop = listContainer.scrollHeight;
+        }
+
+        // Update current info
+        function updateCurrentInfo(data, lat, lng) {
+            const infoPanel = document.getElementById('current-info');
+            const details = document.getElementById('location-details');
+
+            details.innerHTML = `
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <div>
+                        <h4 class="font-semibold text-gray-800 mb-2">Coordinates</h4>
+                        <div class="font-mono text-sm bg-gray-100 px-3 py-2 rounded border">${lat.toFixed(6)}, ${lng.toFixed(6)}</div>
+                    </div>
+                    <div>
+                        <h4 class="font-semibold text-gray-800 mb-2">GeoHash</h4>
+                        <div class="font-mono text-sm bg-gray-100 px-3 py-2 rounded border">${data.geohash}</div>
+                    </div>
+                    <div>
+                        <h4 class="font-semibold text-gray-800 mb-2">Precision</h4>
+                        <div class="text-blue-600 font-semibold">${data.geohash.length} characters</div>
+                    </div>
+                    <div>
+                        <h4 class="font-semibold text-gray-800 mb-2">Bounding Box</h4>
+                        <div class="text-sm space-y-1">
+                            <div><span class="text-gray-600">SW:</span> <span class="font-mono">${data.bbox.sw.lat.toFixed(6)}, ${data.bbox.sw.lng.toFixed(6)}</span></div>
+                            <div><span class="text-gray-600">NE:</span> <span class="font-mono">${data.bbox.ne.lat.toFixed(6)}, ${data.bbox.ne.lng.toFixed(6)}</span></div>
+                        </div>
+                    </div>
+                </div>
+            `;
+
+            infoPanel.style.display = 'block';
+        }
+
+        // Copy to clipboard
+        function copyToClipboard(text) {
+            navigator.clipboard.writeText(text).then(() => {
+                // Simple feedback
+                const originalText = event.target.textContent;
+                event.target.textContent = '✅ Copied!';
+                setTimeout(() => {
+                    event.target.textContent = originalText;
+                }, 1500);
+            });
+        }
+
+        // Update precision when changed
+        document.getElementById('precision').addEventListener('change', function () {
+            // You could add logic here to update existing markers with new precision
+        });
+    </script>
+</body>
+
+</html>
